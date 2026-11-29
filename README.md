@@ -419,3 +419,10 @@ Cyberware slot names and counts are in `CYBER_SLOTS`.
 - Stat boosts sit in C.fx and only change the modifier. Every modifier goes through smod(stat), which is mod(score) plus boostOf(stat). score() is untouched, so perks never unlock from a boost.
 - Bonus HP and RAM are C.bhp and C.bram. hurtHp() and spendRam() spend them first. New amounts keep the higher one.
 - BURNING is a status with an amount (amt). v is the damage per turn, 0 means the DM hasn't said yet. The DM's status row has a Fire box that halves what they type, and a Hellhound fire button that skips BURNING for Insulated Wires.
+
+## Cyberware sets (site version 0.92)
+- The DM's chrome lives in templates/daemon-cyberware.xlsx. It has a How to use tab, then one tab per slot (Optics, Frontal Cortex, Circulatory, Nervous, Integumentary, Skeleton, Hands, Arms, Legs, INT OS, REF OS, STR OS) with the columns Name, Tier, CW, Effect, RAM bonus, Copies and Hot-swap. The tab name sets the slot, so don't rename them.
+- To change the set for everyone, edit that file and push it, and Load the Daemon Manual set picks up the new version.
+- Any group can use their own list. On the DM screen, Items, Cyberware deck, tap Import and upload the spreadsheet. Pasting a table from a doc works too, where a header row like OPTICS, TIER, VALUE, EFFECTS sets the slot for the rows under it. Export saves the current deck back out as the same spreadsheet.
+- An effect with "+2 AC" adds AC once installed, and "+4 RAM MAX" fills in the RAM bonus on its own.
+- The DM preload sheet (templates/daemon-dm-preload.xlsx) has the same cyberware tabs and columns, with one Example row in each. Both files work in both upload spots. Keep the two in step if the columns ever change.

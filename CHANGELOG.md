@@ -2,6 +2,12 @@
 
 The site name stays Daemon Manual V0.77. These are the site versions, newest first. The same notes show in the What's new screen.
 
+## 0.92 · November 2026
+- The DM's cyberware tables as a card set, 80 cards across Optics, Frontal Cortex, Circulatory, Nervous, Integumentary, Skeleton, Hands, Arm augments, Legs and the INT, REF and STR operating systems. The list lives in a spreadsheet, templates/daemon-cyberware.xlsx, with one tab per slot, not in the site's code.
+- Cyberware import and export on the DM's deck. Upload the spreadsheet after editing it in Excel, Google Sheets or Numbers, paste a table straight from a doc, or load the Daemon Manual set in one tap. Adding updates cards with the same name and slot instead of doubling them. Export saves the deck back out as the same spreadsheet, ready to edit or share.
+- A slot filter on the deck so a big set stays easy to browse.
+- The DM preload sheet uses the same cyberware tabs as the cyberware spreadsheet, one tab per slot with the same columns, so rows and whole tabs copy between them. Either file works in either upload spot, Preload from a spreadsheet or Import on the deck.
+
 ## 0.91 · November 2026
 - Meds from the DM's table, used straight from the bag or a quick slot. Heals ask for your roll, Quick-Clot ends BLEEDING, RAM Jolt gives bonus RAM, and the rest show under Active effects on Combat with an End effect button. No timers.
 - Stat boosts add to the modifier, so attacks, damage, skills and saves go up, but never count toward unlocking perks. Same stat boosts don't stack. Boosting a second stat takes a DC 25 BOD save plus Medicine if proficient. Fail and you get ROID RAGE until the boosts end, which auto-fails INT, TEC and COO checks and saves, Cyberpsychosis included.

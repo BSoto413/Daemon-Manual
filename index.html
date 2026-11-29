@@ -2028,7 +2028,7 @@ button:focus:not(:focus-visible){outline:none}
   </div>
   </main>
 
-  <footer>Daemon Manual V0.77 · <button type="button" class="sitever linkbtn" data-wn="1">Site version <span class="sv">0.91</span></button> · Assembled by Brayan, Crafted by Manny. Made with Love.</footer>
+  <footer>Daemon Manual V0.77 · <button type="button" class="sitever linkbtn" data-wn="1">Site version <span class="sv">0.92</span></button> · Assembled by Brayan, Crafted by Manny. Made with Love.</footer>
 </div>
 <div class="toast" id="toast" role="status"></div>
 <div id="vignette" aria-hidden="true"></div>
@@ -2225,7 +2225,7 @@ const glyph = p => p.unknown ? '?' : p.n.split(/\s+/).filter(w => /^[A-Za-z]/.te
 
 /* ================= STORAGE ================= */
 const KEY = 'daemon-mercs-v1';
-const SITE_VER = '0.91';   // shown in the footer and Settings, Controls. Bump with each release, and add a WHATS_NEW entry.
+const SITE_VER = '0.92';   // shown in the footer and Settings, Controls. Bump with each release, and add a WHATS_NEW entry.
 document.querySelectorAll('.sitever .sv').forEach(e => { e.textContent = SITE_VER; });
 // Save format. Bump SAVE_V and add a step to MIGRATIONS when a rules change means old mercs need updating.
 // Each step gets a merc saved at the version before it and returns it updated. Steps run in order on load.
@@ -4040,6 +4040,10 @@ function toast(msg, good, quiet){
 }
 // What's new. Newest first. Add an entry at the top with each release and bump SITE_VER to match.
 const WHATS_NEW = [
+  {v:'0.92', items:[
+    "The DM's full cyberware list is in as cards, 80 of them across every slot. CW, tier, RAM and AC come along when chrome is installed.",
+    'DMs keep their cyberware in a spreadsheet. Edit it in Excel or Google Sheets and upload it on the deck, or paste a table from a doc. Export gives you the same spreadsheet back, so another group can use your list.'
+  ]},
   {v:'0.91', items:[
     'Meds. MaxDoc, Quick-Clot, Bounce Back, RAM Jolt, Booster, Jitterbug and Rambe Rumbler work straight from your bag. Boosts show under Active effects on Combat with an End effect button.',
     'Stat boosts add to your modifier everywhere. Boosting a second stat takes a DC 25 BOD save, and failing it puts you in ROID RAGE.',
@@ -7118,14 +7122,159 @@ function cardHTML(c, big){
     ${c.effect ? `<div class="cwc-fx">${esc(c.effect)}</div>` : ''}</div></div>`;
 }
 const cardBack = () => `<div class="cwc back"><svg viewBox="0 0 64 72" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M32 2 62 19v34L32 70 2 53V19z"/><path d="M20 26h24M20 36h24M20 46h14"/></svg><span>CYBERWARE</span></div>`;
+// Cyberware lists. Any group can load their own as CSV, a spreadsheet paste or JSON, so nothing here is tied to one campaign.
+// Columns are slot, name, tier (1 to 4), cw, effect, ram, copies, hot. Only slot and name are required, and the order can change.
+// A row like "OPTICS | TIER | VALUE | EFFECTS" (a table header) sets the slot for the rows under it, so tables pasted from a doc work too.
+const CW_SET_URL = 'templates/daemon-cyberware.xlsx', CW_SET_NAME = 'the Daemon Manual set';
+// The spreadsheet has one tab per slot. These are the tabs, in order, for reading and for export.
+const CW_TABS = [['Optics', 'ocular'], ['Frontal Cortex', 'cortex'], ['Circulatory', 'circ'], ['Nervous', 'nervous'], ['Integumentary', 'integ'], ['Skeleton', 'skeleton'], ['Hands', 'hands'], ['Arms', 'arms'], ['Legs', 'legs'], ['INT OS', 'os'], ['REF OS', 'os'], ['STR OS', 'os'], ['Shards', 'shard']];
+const OS_TAB = /^(INT|REF|STR|TEC|COO|BOD)\s*OS$/i;
+const CW_SLOT_ALIAS = [[/^(os|op\.?\s*sys|operating|(int|ref|str|tec|coo|bod)\s*os)/i, 'os'], [/cortex|frontal/i, 'cortex'], [/optic|ocular|eye/i, 'ocular'], [/circ/i, 'circ'], [/nerv/i, 'nervous'], [/integ|skin/i, 'integ'], [/skel|bone/i, 'skeleton'], [/hand/i, 'hands'], [/arm/i, 'arms'], [/leg/i, 'legs'], [/shard/i, 'shard']];
+const cwSlot = t => { t = String(t || '').trim(); if (SLOTMAP[t]) return t; const hit = CW_SLOT_ALIAS.find(([re]) => re.test(t)); return hit ? hit[1] : null; };
+function cwRows(text){
+  text = String(text || '').replace(/^﻿/, '');
+  const tab = text.includes('\t'), out = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++){
+    const ch = text[i];
+    if (q){ if (ch === '"' && text[i + 1] === '"'){ cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; continue; }
+    if (ch === '"' && !cell.trim()) { q = true; cell = ''; }
+    else if (ch === (tab ? '\t' : ',') || (!tab && ch === '|')){ row.push(cell.trim()); cell = ''; }
+    else if (ch === '\n' || ch === '\r'){ if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell.trim()); out.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  row.push(cell.trim()); out.push(row);
+  return out.filter(r => r.some(c => c));
+}
+function parseCwList(text){
+  const t = String(text || '').trim(); if (!t) return {cards:[], skipped:0};
+  let list = null;
+  if (/^[\[{]/.test(t)){ try { const j = JSON.parse(t); list = Array.isArray(j) ? j : Array.isArray(j.cards) ? j.cards : null; } catch(e){} }
+  let skipped = 0;
+  if (!list){
+    list = []; let cols = null, slot = null;
+    for (const r of cwRows(t)){
+      const low = r.map(c => c.toLowerCase());
+      if (low.includes('name') || (low.includes('slot') && low.length > 2)){ cols = low; continue; }   // a real header row
+      if (low.length >= 2 && /tier/.test(low[1] || '')){ slot = cwSlot(r[0]) || slot; cols = null; continue; }   // a doc table header, like OPTICS | TIER
+      const get = k => { if (!cols) return null; const i = cols.findIndex(c => c === k || (k === 'cw' && /^(cw|value|cw value|chrome)/.test(c)) || (k === 'effect' && /^effect/.test(c))); return i < 0 ? null : r[i]; };
+      if (cols) list.push({slot:get('slot') || slot, name:get('name'), tier:get('tier'), cw:get('cw'), effect:get('effect'), ram:get('ram'), copies:get('copies'), hot:get('hot')});
+      else list.push({slot, name:r[0], tier:r[1], cw:r[2], effect:r.slice(3).join(', ')});
+    }
+  }
+  const r = cwFromList(list); r.skipped += skipped; return r;
+}
+function cwFromList(list){
+  const cards = []; let skipped = 0;
+  for (const x of list){
+    const sl = cwSlot(x && x.slot), name = String((x && x.name) || '').trim();
+    if (!sl || !name){ skipped++; continue; }
+    const num = v => parseInt(String(v ?? '').replace(/[^\d-]/g, '')) || 0;
+    const tier = Math.max(1, Math.min(4, num(x.tier) || 1)), eff = String(x.effect || '').trim();
+    const ramM = /([+-]\s*\d+)\s*RAM\s*MAX/i.exec(eff);
+    cards.push({id:uid(), name:name.slice(0, 60), slot:sl, tier:tier - 1, cw:Math.max(0, num(x.cw)), ram: x.ram != null && String(x.ram).trim() !== '' ? num(x.ram) : (ramM ? parseInt(ramM[1].replace(/\s/g, '')) : 0),
+      effect:eff.slice(0, 200), hot:/^(1|y|yes|true|hot)/i.test(String(x.hot || '')), copies:Math.max(1, Math.min(9, num(x.copies) || 1)),
+      ...(Object.keys(WT).find(k => k.toLowerCase() === String(x.wc || '').trim().toLowerCase()) ? {wc: Object.keys(WT).find(k => k.toLowerCase() === String(x.wc || '').trim().toLowerCase())} : {})});
+  }
+  return {cards, skipped};
+}
+// A workbook from readXlsx. Each tab named after a slot fills that slot, and the INT, REF and STR OS tabs tag their effects.
+function parseCwBook(book){
+  const list = [];
+  for (const [tab, rows] of Object.entries(book)){
+    const slot = cwSlot(tab), os = OS_TAB.test(tab.trim()); if (!rows || !rows.length) continue;
+    const head = (rows[0] || []).map(c => String(c || '').trim().toLowerCase());
+    const at = re => head.findIndex(h => re.test(h)), iN = at(/^name/), iS = at(/^slot/);
+    if (iN < 0 || (!slot && iS < 0)) continue;   // the How to use tab, or anything else
+    const iT = at(/^tier/), iC = at(/^(cw|chrome|value)/), iE = at(/^effect/), iR = at(/^ram/), iK = at(/^cop/), iH = at(/^hot/), iW = at(/^weapon/);
+    for (const r of rows.slice(1)){
+      if (!r) continue; const g = i => i < 0 ? '' : String(r[i] ?? '').trim(), name = g(iN);
+      if (!name || /^example/i.test(name)) continue;
+      const eff = g(iE);
+      list.push({slot: iS >= 0 && g(iS) ? g(iS) : slot, name, tier:g(iT), cw:g(iC), effect: os && eff && !OS_TAB.test(eff.split('.')[0]) ? `${tab.trim().toUpperCase()}. ${eff}` : eff, ram:g(iR), copies:g(iK), hot:g(iH), wc:g(iW)});
+    }
+  }
+  return cwFromList(list);
+}
+// Export the deck as the same workbook, so it can be edited and uploaded again. A small zip writer, files stored without compression.
+function cwXlsx(cards){
+  const enc = new TextEncoder(), x = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const colL = i => String.fromCharCode(65 + i);
+  const tabs = CW_TABS.map(([n, k]) => [n, cards.filter(c => c.slot === k && (k !== 'os' ? true : n === 'INT OS' ? !/^(REF|STR) OS\./i.test(c.effect || '') : new RegExp('^' + n + '\\.', 'i').test(c.effect || '')))]).filter(([n, l]) => l.length || n !== 'Shards');
+  const head = ['Name', 'Tier', 'CW', 'Effect', 'RAM bonus', 'Copies', 'Hot-swap'], wid = [26, 7, 7, 60, 11, 9, 10];
+  const sheet = list => {
+    const cell = (r, i, v, hd) => v === '' || v == null ? '' : typeof v === 'number' ? `<c r="${colL(i)}${r}"${hd ? ' s="1"' : ''}><v>${v}</v></c>` : `<c r="${colL(i)}${r}" t="inlineStr"${hd ? ' s="1"' : ''}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+    const rows = [head.map((h, i) => cell(1, i, h, true)).join(''), ...list.map((c, n) => [c.name, (c.tier || 0) + 1, c.cw || 0, String(c.effect || '').replace(/^(INT|REF|STR) OS\.\s*/i, ''), c.ram || '', c.copies || 1, c.hot ? 'Yes' : ''].map((v, i) => cell(n + 2, i, v)).join(''))];
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${wid.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r}</row>`).join('')}</sheetData></worksheet>`;
+  };
+  const files = {
+    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${tabs.map((t, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
+    '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${tabs.map(([n], i) => `<sheet name="${x(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${tabs.map((t, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${tabs.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF3FD0FF"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+  };
+  tabs.forEach(([, l], i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = sheet(l); });
+  const crcT = Array.from({length:256}, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xFFFFFFFF; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const parts = [], cen = []; let off = 0;
+  const u16 = n => [n & 255, (n >> 8) & 255], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  for (const [name, txt] of Object.entries(files)){
+    const nb = enc.encode(name), db = enc.encode(txt), c = crc(db);
+    const loc = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(db.length), ...u32(db.length), ...u16(nb.length), ...u16(0)]);
+    parts.push(loc, nb, db);
+    cen.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(db.length), ...u32(db.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+    off += loc.length + nb.length + db.length;
+  }
+  const cenLen = cen.reduce((a, b) => a + b.length, 0), n = Object.keys(files).length;
+  const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(n), ...u16(n), ...u32(cenLen), ...u32(off), ...u16(0)]);
+  return new Blob([...parts, ...cen, end], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function deckImport(){
+  const m = $('#modal'); m.hidden = false; document.documentElement.classList.add('noscroll');
+  m.innerHTML = `<div class="maxw640 mbox" role="dialog" aria-modal="true" aria-labelledby="dkiT"><div class="sethead"><h3 id="dkiT">Import cyberware</h3><span class="spacer"></span><button class="btn small" data-m="close" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="mt0 mb10 mx0 muted fs-md">The easy way is the spreadsheet. Download it, edit it in Excel, Google Sheets or Numbers, then upload it here. Each tab is a slot and each row is a card. You can also paste a table straight from a doc, where a header row like <b>OPTICS, TIER, VALUE, EFFECTS</b> sets the slot for the rows under it.</p>
+    <div class="row gap6 mb10"><label class="btn small primary">Upload spreadsheet<input type="file" accept=".xlsx,.csv,.tsv,.txt,.json" id="dkiFile" hidden></label><a class="btn small" href="${CW_SET_URL}" download="Daemon cyberware.xlsx">Download the spreadsheet</a><button class="btn small" data-dki="set">Load ${CW_SET_NAME}</button></div>
+    <p class="mt0 mb6 mx0 fs-md" id="dkiFileName"></p>
+    <textarea id="dkiTxt" rows="6" class="wfull" placeholder="Or paste a table here" aria-label="Cyberware list"></textarea>
+    <p class="mt8 mb0 mx0 fs-md" id="dkiSum" aria-live="polite"></p>
+    <div class="row gap8 mt12"><label class="row gap6"><input type="radio" name="dkiMode" value="add" checked> Add to the deck</label><label class="row gap6"><input type="radio" name="dkiMode" value="replace"> Replace the deck</label><span class="spacer"></span><button class="btn primary" data-dki="go" disabled>Import</button></div>
+    <p class="mt6 mb0 mx0 muted fs-sm">Adding updates any card with the same name and slot instead of doubling it. Cards already handed out stay with the players either way.</p></div>`;
+  let fromFile = null;
+  const pick = () => fromFile || parseCwList($('#dkiTxt').value);
+  const sum = () => { const r = pick(), b = m.querySelector('[data-dki=go]'); const by = {}; r.cards.forEach(c => by[c.slot] = (by[c.slot] || 0) + 1);
+    $('#dkiSum').innerHTML = r.cards.length ? `<b>${r.cards.length} cards</b> ready. ${Object.entries(by).map(([k, n]) => `${esc(slotName(k))} ${n}`).join(', ')}.${r.skipped ? ` <span class="c-yellow">${r.skipped} rows skipped, they need a slot and a name.</span>` : ''}` : (r.skipped ? `<span class="c-yellow">Couldn't read any cards. Each row needs a slot and a name.</span>` : '');
+    b.disabled = !r.cards.length; };
+  $('#dkiTxt').addEventListener('input', () => { fromFile = null; $('#dkiFileName').textContent = ''; sum(); });
+  const loadBook = async (buf, label) => { try { fromFile = parseCwBook(await readXlsx(buf)); $('#dkiTxt').value = ''; $('#dkiFileName').innerHTML = `From <b>${esc(label)}</b>`; sum(); } catch(err){ fromFile = null; toast("Couldn't read that spreadsheet. Save it as .xlsx and try again."); } };
+  $('#dkiFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (/\.xlsx$/i.test(f.name)) return f.arrayBuffer().then(b => loadBook(b, f.name));
+    f.text().then(t => { fromFile = null; $('#dkiFileName').innerHTML = `From <b>${esc(f.name)}</b>`; $('#dkiTxt').value = t; sum(); }); });
+  m.onclick = async e => {
+    if (e.target === m || e.target.closest('[data-m=close]')) return closeModal();
+    const b = e.target.closest('[data-dki]'); if (!b) return;
+    if (b.dataset.dki === 'set'){ try { const r = await fetch(CW_SET_URL, {cache:'no-cache'}); if (!r.ok) throw 0; await loadBook(await r.arrayBuffer(), CW_SET_NAME); } catch(err){ toast(`Couldn't load ${CW_SET_NAME}. It needs the site's web address, not a saved copy.`); } return; }
+    if (b.dataset.dki === 'go'){
+      const r = pick(); if (!r.cards.length) return;
+      const replace = (m.querySelector('[name=dkiMode]:checked') || {}).value === 'replace';
+      let added = 0, upd = 0;
+      if (replace){ deck.cards = r.cards; added = r.cards.length; }
+      else r.cards.forEach(c => { const ex = deck.cards.find(x => x.slot === c.slot && x.name.toLowerCase() === c.name.toLowerCase()); if (ex){ Object.assign(ex, {...c, id:ex.id}); upd++; } else { deck.cards.push(c); added++; } });
+      saveDeck(); closeModal(); sfx('card'); toast(replace ? `Deck replaced with ${added} cards.` : `${added} cards added${upd ? `, ${upd} updated` : ''}.`, true); renderLive();
+    }
+  };
+  requestAnimationFrame(() => $('#dkiTxt').focus());
+}
+let dkFilter = '';
 // DM: the Items tab panel.
 function deckPanelHTML(){
   const live = players.filter(p => p.merc), left = deckLeft();
   const opts = deck.cards.filter(c => cardLeft(c) > 0).map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(slotName(c.slot))}</option>`).join('');
   return `<div class="panel gap" id="deckPanel"><div class="row"><h3>Cyberware deck</h3><span class="spacer"></span>
-      <button class="btn small" data-live="dkshuffle" ${left ? '' : 'disabled'}>Shuffle</button><button class="btn small primary" data-live="dkadd">+ Add card</button></div>
-    <p class="mt4 mb12 mx0 muted fs-md">${deck.cards.length ? `${left} in the deck · ${deck.out.length} handed out. Players never see how many are left.` : 'Build a deck of cyberware cards. Players pull from it at random when you give them draws, or you hand out a specific card. Fill it here or from the preload sheet below.'}</p>
-    ${deck.cards.length ? `<div class="cwgrid">${deck.cards.map(c => `<button class="cwmini ${cardLeft(c) ? '' : 'gone'}" data-live="dkedit" data-c="${c.id}" aria-label="Edit ${esc(c.name)}">${cardHTML(c)}<span class="cwleft">${cardLeft(c) ? `×${cardLeft(c)} left` : 'All handed out'}</span></button>`).join('')}</div>` : ''}
+      <button class="btn small" data-live="dkimport">Import</button>${deck.cards.length ? '<button class="btn small" data-live="dkexport">Export</button>' : ''}<button class="btn small" data-live="dkshuffle" ${left ? '' : 'disabled'}>Shuffle</button><button class="btn small primary" data-live="dkadd">+ Add card</button></div>
+    <p class="mt4 mb12 mx0 muted fs-md">${deck.cards.length ? `${left} in the deck · ${deck.out.length} handed out. Players never see how many are left.` : 'Build a deck of cyberware cards. Players pull from it at random when you give them draws, or you hand out a specific card. Import a list, add cards one at a time, or use the preload sheet below.'}</p>
+    ${deck.cards.length ? '' : `<div class="row gap8 mb12"><button class="btn primary" data-live="dkset">Load ${CW_SET_NAME}</button><span class="muted fs-sm">Every chrome from the DM's tables, one card each. You can edit or remove any of them</span></div>`}
+    ${deck.cards.length > 8 ? `<div class="row gap6 mb10 wrap"><span class="lbl m0">Show</span>${['', ...CYBER_SLOTS.map(x => x[0]).filter(k => deck.cards.some(c => c.slot === k))].map(k => `<button class="btn small ${dkFilter === k ? 'on' : ''}" data-live="dkfilter" data-k="${k}" aria-pressed="${dkFilter === k}">${k ? esc(slotName(k)) : 'All'} ${k ? deck.cards.filter(c => c.slot === k).length : deck.cards.length}</button>`).join('')}</div>` : ''}
+    ${deck.cards.length ? `<div class="cwgrid">${deck.cards.filter(c => !dkFilter || c.slot === dkFilter).map(c => `<button class="cwmini ${cardLeft(c) ? '' : 'gone'}" data-live="dkedit" data-c="${c.id}" aria-label="Edit ${esc(c.name)}">${cardHTML(c)}<span class="cwleft">${cardLeft(c) ? `×${cardLeft(c)} left` : 'All handed out'}</span></button>`).join('')}</div>` : ''}
     ${live.length && deck.cards.length ? `<div class="dkhand"><span class="lbl">Hand out</span>
       ${live.map(p => { const n = normalize(p.merc).deckDraws || 0; return `<div class="dkrow"><b style="${sigOf(p.merc) ? `color:${sigOf(p.merc)}` : ''}">${esc(p.merc.name)}</b><span class="muted fs-sm grow">${n ? `${n} draw${n > 1 ? 's' : ''} waiting` : 'No draws'}</span><button class="btn small" data-live="dkdraw" data-u="${p.id}">+1 draw</button></div>`; }).join('')}
       <div class="row mt10 gap6"><select id="dkTo" aria-label="Player to give a card">${live.map(p => `<option value="${p.id}">${esc(p.merc.name)}</option>`).join('')}</select>
@@ -7432,6 +7581,10 @@ $('#liveBody').addEventListener('click', async e => {
   }
   if (a === 'dmundo') return dmUndo();
   if (a === 'dkadd'){ deckEditor(null); return; }
+  if (a === 'dkimport'){ deckImport(); return; }
+  if (a === 'dkfilter'){ dkFilter = t.dataset.k || ''; sfx('tab'); return renderLive(); }
+  if (a === 'dkset'){ try { const r = await fetch(CW_SET_URL, {cache:'no-cache'}); if (!r.ok) throw 0; const p = parseCwBook(await readXlsx(await r.arrayBuffer())); deck.cards.push(...p.cards); saveDeck(); sfx('card'); toast(`${p.cards.length} cards loaded from ${CW_SET_NAME}.`, true); renderLive(); } catch(e){ toast(`Couldn't load ${CW_SET_NAME}. Try Import and paste the list instead.`); } return; }
+  if (a === 'dkexport'){ const u = URL.createObjectURL(cwXlsx(deck.cards)), el = document.createElement('a'); el.href = u; el.download = `cyberware-${new Date().toISOString().slice(0, 10)}.xlsx`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast('Saved your deck as a spreadsheet. Edit it and upload it again, or share it.', true); return; }
   if (a === 'dkedit'){ deckEditor(t.dataset.c); return; }
   if (a === 'dkshuffle'){ sfx('select'); toast('Deck shuffled.', true); return; }
   if (a === 'dkdraw'){ if (await sendOp(u, {kind:'draws', n:1})) toast(`Gave ${pname(u)} a cyberware draw.`, true); return; }
@@ -8003,16 +8156,20 @@ async function preloadSheet(file){
   for (const [tname, rows] of Object.entries(tabs)){
     const objs = gridObjs(rows); if (!objs.length) continue;
     const ks = Object.keys(objs[0]);
-    const kind = /cyber/i.test(tname) || ks.includes('slot') ? 'c' : /weapon/i.test(tname) || ks.includes('guntype') || ks.includes('rof') ? 'w' : /npc/i.test(tname) || ks.includes('origin') || ks.includes('maxhp') ? 'n'
+    // A tab named after a slot (Optics, Skeleton, INT OS and so on) is cyberware for that slot, same as the cyberware spreadsheet.
+    const tabSlot = !/cyber/i.test(tname) ? cwSlot(tname) : null, osTab = OS_TAB.test(tname.trim());
+    const kind = tabSlot || /cyber/i.test(tname) || ks.includes('slot') ? 'c' : /weapon/i.test(tname) || ks.includes('guntype') || ks.includes('rof') ? 'w' : /npc/i.test(tname) || ks.includes('origin') || ks.includes('maxhp') ? 'n'
       : /item|consumable|ammo|gear/i.test(tname) || ks.includes('maxstack') ? 'i' : null;
     if (!kind) continue;
     for (const o of objs){
       if (isExample(o)) continue;
       const name = (o.name || '').slice(0, kind === 'w' ? 60 : 40); if (!name){ res.skip++; continue; }
       if (kind === 'c'){
-        const sl = String(o.slot || '').toLowerCase(), slot = (CYBER_SLOTS.find(([k, n]) => n.toLowerCase() === sl || k === sl || n.toLowerCase().startsWith(sl) && sl) || CYBER_SLOTS.find(x => x[0] === 'arms'))[0];
-        const ex = deck.cards.find(x => x.name.toLowerCase() === name.toLowerCase()), tier = /4|iconic/i.test(o.tier) ? 3 : /3|military/i.test(o.tier) ? 2 : /2|custom/i.test(o.tier) ? 1 : 0;
-        const card = {id: ex ? ex.id : uid(), name, slot, tier, cw: Math.max(0, parseInt(o.cwload || o.cw) || 0), ram: parseInt(String(o.rambonus || o.ram || '').replace('−', '-')) || 0,
+        const sl = String(o.slot || '').toLowerCase(), slot = (o.slot && cwSlot(o.slot)) || tabSlot || (CYBER_SLOTS.find(([k, n]) => n.toLowerCase() === sl || k === sl || n.toLowerCase().startsWith(sl) && sl) || CYBER_SLOTS.find(x => x[0] === 'arms'))[0];
+        if (osTab && o.effect && !OS_TAB.test(String(o.effect).split('.')[0])) o.effect = `${tname.trim().toUpperCase()}. ${o.effect}`;
+        const ex = deck.cards.find(x => x.name.toLowerCase() === name.toLowerCase() && x.slot === slot) || deck.cards.find(x => x.name.toLowerCase() === name.toLowerCase()), tier = /4|iconic/i.test(o.tier) ? 3 : /3|military/i.test(o.tier) ? 2 : /2|custom/i.test(o.tier) ? 1 : 0;
+        const ramM = /([+-]\s*\d+)\s*RAM\s*MAX/i.exec(String(o.effect || ''));
+        const card = {id: ex ? ex.id : uid(), name, slot, tier, cw: Math.max(0, parseInt(o.cwload || o.cw) || 0), ram: parseInt(String(o.rambonus || o.ram || '').replace('−', '-')) || (ramM ? parseInt(ramM[1].replace(/\s/g, '')) : 0),
           effect: String(o.effect || '').slice(0, 300), copies: Math.max(0, parseInt(o.copiesinthedeck || o.copies) || 1), hot: yesNo(o.hotswap)};
         const wcx = Object.keys(WT).find(k => k.toLowerCase() === String(o.weapontype || '').trim().toLowerCase()); if (wcx) card.wc = wcx; else delete card.wc;
         if (ex) Object.assign(ex, card); else deck.cards.push(card);
@@ -8051,7 +8208,7 @@ async function preloadSheet(file){
   const tot = res.w + res.wu + res.n + res.nu + res.c + res.cu + res.i + res.iu;
   const part = (a, u, word) => a + u ? `<b>${a + u}</b> ${word}${a + u === 1 ? '' : 's'}${u ? ` (${u} updated)` : ''}` : '';
   preloadMsg = tot ? `Loaded ${[part(res.w, res.wu, 'weapon'), part(res.i, res.iu, 'item'), part(res.n, res.nu, 'NPC'), part(res.c, res.cu, 'cyberware card')].filter(Boolean).join(' and ')}.${res.skip ? ` Skipped ${res.skip} row${res.skip === 1 ? '' : 's'} with no name or that didn't save.` : ''}`
-    : "Nothing to load. Make sure the tabs are named Weapons, Items, NPCs and Cyberware, or keep the template's column headers.";
+    : "Nothing to load. Make sure the tabs are named Weapons, Items, NPCs, or a cyberware slot like Optics or INT OS, and keep the template's column headers.";
   if (tot){ toast(`Preloaded ${tot} from ${file.name}.`, true); sfx('receive'); }
   renderLive();
 }
